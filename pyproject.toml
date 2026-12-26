@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ue-parallel"
+version = "0.1.0"
+description = "Run parallel Unreal Engine 5 builds (multi-project or Android + Server simultaneously) on a single machine sharing one UE installation via zero-copy virtual engine slots."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+authors = [
+    { name = "Rasmi Ranjan Sahoo" },
+]
+keywords = [
+    "unreal-engine",
+    "ue5",
+    "unrealbuildtool",
+    "automationtool",
+    "parallel-build",
+    "android",
+    "dedicated-server",
+    "gamedev",
+    "cli",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/rasmis1235/ue-parallel"
+Repository = "https://github.com/rasmis1235/ue-parallel"
+Issues = "https://github.com/rasmis1235/ue-parallel/issues"
+
+[project.scripts]
+ue-parallel = "ue_parallel.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
