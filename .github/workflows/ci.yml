@@ -22,12 +22,15 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+      - name: Install editable package
+        run: python -m pip install --upgrade pip && python -m pip install -e .
+
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
 
       - name: Verify build and CLI
         run: |
-          python -m pip install --upgrade pip build
+          python -m pip install --upgrade build
           python -m build
-          python -m pip install dist/*.whl
+          python -m pip install --force-reinstall dist/*.whl
           ue-parallel --help
