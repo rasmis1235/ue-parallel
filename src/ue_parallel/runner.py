@@ -223,7 +223,8 @@ def parse_job_spec(raw: str) -> BuildJob:
         t = tok.strip('"') if os.name == "nt" else tok
         if os.name == "nt" and "=" in t:
             k, v = t.split("=", 1)
-            t = f"{k}={v.strip('\"')}"
+            v_clean = v.strip('"')
+            t = f"{k}={v_clean}"
         cleaned.append(t)
     uproject: Path | None = None
     for tok in cleaned:
