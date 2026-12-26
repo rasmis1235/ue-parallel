@@ -1,6 +1,6 @@
 # ue-parallel
 
-Run **parallel Unreal Engine 5 builds** across multiple projects OR multiple targets for the same project (for example **Android APK + Dedicated Server simultaneously**) on a **single laptop** sharing **one UE installation** — with zero engine duplication.
+Run **parallel Unreal Engine builds** (UE4 `4.x` and UE5 `5.0–5.8+`) across multiple projects OR multiple targets for the same project (for example **Android APK + Dedicated Server simultaneously**) on a **single laptop** sharing **one Installed UE installation** — with zero engine duplication.
 
 [![PyPI version](https://img.shields.io/pypi/v/ue-parallel)](https://pypi.org/project/ue-parallel/)
 [![Python versions](https://img.shields.io/pypi/pyversions/ue-parallel)](https://pypi.org/project/ue-parallel/)
@@ -8,24 +8,22 @@ Run **parallel Unreal Engine 5 builds** across multiple projects OR multiple tar
 
 ## Why Unreal Engine blocks parallel builds
 
-By default, Unreal Engine 5 enforces several single-instance locks on a single machine:
+By default, Unreal Engine enforces single-instance locks on a single machine:
 
-1. **UBT / UAT path-hashed global mutexes** (`GlobalSingleInstanceMutex`, `ProcessSingleton`): hashes the logical path of `UnrealBuildTool.dll`, `AutomationTool.dll`, and the project/engine directories.
-2. **Installed Build shared XML race** (`WritableEngineDirectory`): on Launcher/Installed Builds (`InstalledBuild.txt`), `XmlConfig` writes `UnrealBuildTool.Env.BuildConfiguration.xml` under `%LOCALAPPDATA%\UnrealEngine\Intermediate\Build\`, causing sharing violations (`ExitCode=6`) when two builds start concurrently with `UnrealBuildTool_*` environment variables.
-3. **Engine & Project writable intermediate/log collisions**: `Engine\Saved`, `Engine\Intermediate\UbtRuns`, UAT logs (`uebp_LogFolder`), and `<Project>\Intermediate` / `<Project>\Saved` lock or overwrite each other during parallel compiles.
-4. **UBA port conflicts**: Unreal Build Accelerator defaults to port `1345`.
+1. **UBT / UAT path-hashed global mutexes** (`GlobalSingleInstanceMutex`, `ProcessSingleton`): hashes the logical path of `UnrealBuildTool` / `AutomationTool` and the project/engine directories.
+2. **Installed Build shared XML race** (`WritableEngineDirectory`): on Installed Builds (`InstalledBuild.txt`), `XmlConfig` writes `UnrealBuildTool.Env.BuildConfiguration.xml` under `%LOCALAPPDATA%\UnrealEngine\Intermediate\Build\`, causing sharing violations (`ExitCode=6`) when two builds start concurrently with `UnrealBuildTool_*` environment variables.
+3. **Engine & Project writable intermediate/log collisions**: `Engine\Saved`, `Engine\Intermediate\UbtRuns`, `Engine\Intermediate\Turnkey`, UAT logs (`uebp_LogFolder`), and `<Project>\Intermediate` / `<Project>\Saved` lock or overwrite each other during parallel compiles.
+4. **UBA port conflicts (UE 5.4+)**: Unreal Build Accelerator defaults to port `1345`.
 
-## How `ue-parallel` solves it (Zero-Copy Virtual Engine Slots)
+## Safety & Resource Guarantees
 
-`ue-parallel` creates lightweight **Virtual Engine Slots** (using Windows NTFS Directory Junctions `mklink /J` or POSIX symlinks) in ~0.5–2 seconds with **0 bytes of duplicated engine binaries or assets**:
-
-- Gives each concurrent job a distinct logical Engine root path (`slot_0_<name>`, `slot_1_<name>`, …) so UBT/UAT global mutex hashes never collide.
-- Keeps read-only directories (`Binaries`, `Content`, `Config`, `Shaders`, `Source`, `Plugins`, prebuilt `ScriptModules` and `Intermediate\Build` subfolders) zero-copy linked while giving each slot private writable `Engine\Saved`, `Engine\Intermediate\UbtRuns`, `Engine\Programs\AutomationTool\Saved`, and unique `uebp_*` log folders.
-- Scrubs `UnrealBuildTool_*` environment variables and pre-seeds canonical empty `UnrealBuildTool.Env.BuildConfiguration.xml` in `%LOCALAPPDATA%\UnrealEngine` to eliminate Installed Build XML write races.
-- Isolates per-project writable `Intermediate` / `Saved` overlays (linking heavy `Content/` without copying) when building multiple targets for the same `.uproject`.
-- Assigns isolated **UBA ports** (`13460 + slot_index`), isolated UBA caches, and automatically partitions `MaxParallelActions` across concurrent slots so your laptop does not OOM or thrash CPU.
-
-> Empirically verified on Windows 11 with Installed **UE 5.8 (`D:\UE\UE_5.8`)**: two simultaneous `RunUAT BuildPlugin` builds against the same engine completed with `ExitCode=0 (Success)` on both slots concurrently.
+- **Refuses Source Builds by Default:** If `Engine\Build\InstalledBuild.txt` is missing (a mutable Git/Perforce source engine where `Engine\Binaries` is writable), `ue-parallel` refuses to run with exit code `2` so concurrent slots cannot corrupt your real engine binaries. (Pass `--allow-source-build` only if you explicitly accept that responsibility on a prebuilt source engine with isolated targets.)
+- **All Engine Versions (`4.x`, `5.0–5.3`, `5.4–5.8+`):** Reads `Engine/Build/Build.version` and gates UBA flags (`-UBAPort`, `<UnrealBuildAccelerator>`) strictly to UE `>= 5.4`, adapting UE4/UE5 launcher binaries and batch scripts automatically.
+- **Canonical Project Isolation:** Rewrites `-project=...` and `.uproject` arguments regardless of path casing, forward/back slashes, or relative paths — failing loudly if isolation cannot be verified.
+- **Preserves Your `BuildConfiguration.xml`:** When running with `isolate_project=false`, backs up and restores `<Project>\Saved\UnrealBuildTool\BuildConfiguration.xml` in `finally:` and deletes temporary configs if none existed prior.
+- **RAM + User Thread Ceiling Budgeting:** Reads your own `<MaxParallelActions>` from UBT's `BuildConfiguration.xml` search paths AND checks free physical RAM (~2 GB per action + 4 GB OS headroom) before partitioning threads across slots.
+- **Per-Job Timeouts (`--timeout`, default `3600s`):** Hung builds kill the process tree (`taskkill /F /T` / process-group `SIGKILL`) and return exit code `124`.
+- **Fresh File Sync & Strict Cleanup Reporting:** `--keep-slots` refreshes modified `.uproject`/config files automatically, and locked slot files emit explicit cleanup warnings (or fail with `--strict-cleanup`).
 
 ## Installation
 
@@ -60,7 +58,7 @@ ue-parallel multi-target \
   --dry-run --json
 ```
 
-### 2. Compile / package two different UE 5.8 projects at the same time
+### 2. Compile / package two different UE projects at the same time
 
 Create `jobs.json`:
 
@@ -101,7 +99,7 @@ Create `jobs.json`:
 }
 ```
 
-Run them concurrently on one UE 5.8 engine:
+Run them concurrently on one Installed Engine:
 
 ```bash
 ue-parallel run --engine "D:\UE\UE_5.8" --config-file jobs.json
@@ -109,17 +107,11 @@ ue-parallel run --engine "D:\UE\UE_5.8" --config-file jobs.json
 
 ### 3. Persistent IDE / Unreal Editor multi-instance slots
 
-Create a zero-copy virtual engine slot so you can open or compile a second UE 5.8 project while another UE 5.8 build is running:
-
 ```bash
 ue-parallel slot create --engine "D:\UE\UE_5.8" --slot-dir "D:\UE\Slots\UE_5.8_Slot2"
 # Clean up safely without touching D:\UE\UE_5.8:
 ue-parallel slot clean --slot-dir "D:\UE\Slots\UE_5.8_Slot2"
 ```
-
-## Safe Cleanup Guarantee
-
-On Windows, removing junction-backed directories with naive recursive Python deletion can traverse links in edge cases. `ue-parallel cleanup_slot()` uses native `cmd /c rmdir /s /q` on Windows (and non-following symlink removal on POSIX), which unlinks directory junctions safely **without ever deleting files inside your source UE engine or project `Content/` folder**.
 
 ## License
 
